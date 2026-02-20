@@ -1,29 +1,63 @@
-# 1. మనం GCP వాడుతున్నామని Terraform కి చెప్పడం (Provider Block)
+# 1. Provider బ్లాక్ (GCP సెట్టింగ్స్)
 provider "google" {
-  project = "your-gcp-project-id" # ఇక్కడ మీ GCP ప్రాజెక్ట్ ID ఇవ్వాలి
-  region  = "us-central1"         # సర్వర్ ఉండాల్సిన రీజియన్
-  zone    = "us-central1-a"       # సర్వర్ ఉండాల్సిన జోన్
+  project = "your-gcp-project-id" # మీ ప్రాజెక్ట్ ID ఖచ్చితంగా ఇవ్వాలి
+  region  = "us-central1"
+  zone    = "us-central1-a"
 }
 
-# 2. VM ఇన్స్టెన్స్ క్రియేట్ చేయడం (Resource Block)
-resource "google_compute_instance" "my_first_vm" {
-  name         = "my-telugu-instance" # మీ సర్వర్ (VM) పేరు
-  machine_type = "e2-micro"           # తక్కువ ఖర్చుతో ఉండే బేసిక్ మెషీన్ టైప్
+# 2. VM ఇన్స్టెన్స్ క్రియేషన్
+resource "google_compute_instance" "my_advanced_vm" {
+  name         = "my-telugu-web-server" # కొత్త పేరు
+  machine_type = "e2-micro"
 
-  # 3. ఆపరేటింగ్ సిస్టమ్ (OS) సెట్టింగ్స్
   boot_disk {
     initialize_params {
-      image = "debian-cloud/debian-11" # ఇక్కడ మనం Debian Linux వాడుతున్నాం
+      image = "debian-cloud/debian-11"
     }
   }
 
-  # 4. నెట్‌వర్క్ మరియు ఇంటర్నెట్ సెట్టింగ్స్
   network_interface {
-    network = "default" # GCP లో ఉండే డీఫాల్ట్ నెట్‌వర్క్
-
-    # సర్వర్‌కి బయట నుండి కనెక్ట్ అవ్వడానికి (Public IP ఇస్తుంది)
+    network = "default"
     access_config {
-      // ఇక్కడ ఏమి రాయకపోయినా ఆటోమేటిక్ గా ఒక పబ్లిక్ IP వస్తుంది
+      # పబ్లిక్ IP ఆటోమేటిక్ గా వస్తుంది
     }
   }
+
+  # --- కొత్తగా యాడ్ చేసినవి (NEW ADDITIONS) ---
+
+  # 1. Tags (ఫైర్‌వాల్ రూల్ కనెక్ట్ చేయడానికి)
+  tags = ["http-server"]
+
+  # 2. Labels (గుర్తింపు కోసం)
+  labels = {
+    environment = "dev"
+    team        = "telugu-tech"
+  }
+
+  # 3. Startup Script (సర్వర్ స్టార్ట్ అవ్వగానే Apache ఇన్స్టాల్ అయ్యి వెబ్ పేజీ క్రియేట్ అవుతుంది)
+  metadata_startup_script = <<-EOF
+    #!/bin/bash
+    apt-get update
+    apt-get install -y apache2
+    echo "<h1>నమస్కారం! ఇది Terraform ద్వారా క్రియేట్ చేసిన నా కొత్త GCP వెబ్ సర్వర్.</h1>" > /var/www/html/index.html
+    systemctl restart apache2
+  EOF
+}
+
+# 3. ఫైర్‌వాల్ రూల్ క్రియేషన్ (కొత్తగా యాడ్ చేసిన రిసోర్స్)
+resource "google_compute_firewall" "allow_http" {
+  name    = "allow-http-traffic"
+  network = "default"
+
+  # HTTP ట్రాఫిక్ (Port 80) ని అలో చేయడం
+  allow {
+    protocol = "tcp"
+    ports    = ["80"]
+  }
+
+  # ఎవరైనా ఇంటర్నెట్ నుండి చూడొచ్చు
+  source_ranges = ["0.0.0.0/0"]
+  
+  # ఈ రూల్ పైన ఉన్న "http-server" ట్యాగ్ ఉన్న VM కి మాత్రమే అప్లై అవుతుంది
+  target_tags   = ["http-server"]
 }
