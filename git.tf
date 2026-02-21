@@ -1,25 +1,40 @@
-# 1. Provider బ్లాక్
+# --- కొత్త మార్పు 1: Variables (Jenkins/CI-CD నుండి వాల్యూస్ పంపడానికి) ---
+variable "gcp_project_id" {
+  description = "మీ GCP ప్రాజెక్ట్ ID ఇక్కడ ఇవ్వండి"
+  type        = string
+  default     = "your-gcp-project-id" # దీన్ని మార్చండి
+}
+
+variable "region" {
+  default = "us-central1"
+}
+
+variable "machine_type" {
+  default = "e2-medium" # ప్రాసెసింగ్ కోసం కొంచెం పెద్ద VM 
+}
+
+# 1. Provider బ్లాక్ (Variables వాడుతూ)
 provider "google" {
-  project = "your-gcp-project-id" # మీ ప్రాజెక్ట్ ID ఇవ్వాలి
-  region  = "us-central1"
-  zone    = "us-central1-a"
+  project = var.gcp_project_id
+  region  = var.region
+  zone    = "${var.region}-a"
 }
 
 # 2. Static Public IP
 resource "google_compute_address" "static_ip" {
-  name = "my-docker-vm-ip"
+  name = "my-python-app-ip"
 }
 
-# --- కొత్త మార్పు 1: సర్వీస్ అకౌంట్ క్రియేట్ చేయడం ---
+# 3. సర్వీస్ అకౌంట్
 resource "google_service_account" "vm_sa" {
-  account_id   = "my-vm-service-account"
-  display_name = "VM Service Account for Automation"
+  account_id   = "python-vm-sa"
+  display_name = "VM Service Account for Python App"
 }
 
-# 3. VM ఇన్స్టెన్స్ క్రియేషన్
+# 4. VM ఇన్స్టెన్స్ క్రియేషన్
 resource "google_compute_instance" "my_advanced_vm" {
-  name         = "my-docker-web-server"
-  machine_type = "e2-micro"
+  name         = "my-python-docker-vm"
+  machine_type = var.machine_type
 
   boot_disk {
     initialize_params {
@@ -36,41 +51,48 @@ resource "google_compute_instance" "my_advanced_vm" {
 
   tags = ["http-server"]
 
-  # --- కొత్త మార్పు 2: VM కి సర్వీస్ అకౌంట్ అటాచ్ చేయడం ---
   service_account {
     email  = google_service_account.vm_sa.email
     scopes = ["cloud-platform"]
   }
 
-  # --- కొత్త మార్పు 3: Docker ఇన్‌స్టాల్ చేసే స్టార్టప్ స్క్రిప్ట్ ---
+  # --- కొత్త మార్పు 2: Python యాప్ మరియు Docker బిల్డ్ ఆటోమేషన్ ---
   metadata_startup_script = <<-EOF
     #!/bin/bash
     apt-get update
-    # Docker ఇన్‌స్టాలేషన్
     apt-get install -y docker.io
     systemctl start docker
     systemctl enable docker
-    # Docker కంటైనర్ రన్ చేయడం
-    docker run -d -p 80:80 --name my-nginx nginx
+    
+    # కోడ్ దాచుకోవడానికి ఒక ఫోల్డర్
+    mkdir -p /app
+    
+    # 1. Python కోడ్ (app.py) క్రియేట్ చేయడం
+    cat << 'APP_EOF' > /app/app.py
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class SimpleHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header('Content-type', 'text/html; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(b"<h1>నమస్కారం! ఇది ఆటోమేటిక్ గా Docker లో రన్ అవుతున్న నా Python అప్లికేషన్.</h1>")
+    HTTPServer(('0.0.0.0', 80), SimpleHandler).serve_forever()
+    APP_EOF
+    
+    # 2. Dockerfile క్రియేట్ చేయడం
+    cat << 'DOCKER_EOF' > /app/Dockerfile
+    FROM python:3.9-slim
+    WORKDIR /app
+    COPY app.py .
+    EXPOSE 80
+    CMD ["python", "app.py"]
+    DOCKER_EOF
+    
+    # 3. ఇమేజ్ బిల్డ్ చేసి కంటైనర్ రన్ చేయడం
+    cd /app
+    docker build -t my-python-app .
+    docker run -d -p 80:80 --restart=always my-python-app
   EOF
 }
 
-# 4. ఫైర్‌వాల్ రూల్ (Port 80 ని ఓపెన్ చేయడానికి)
-resource "google_compute_firewall" "allow_http" {
-  name    = "allow-http-traffic"
-  network = "default"
-
-  allow {
-    protocol = "tcp"
-    ports    = ["80"]
-  }
-
-  source_ranges = ["0.0.0.0/0"]
-  target_tags   = ["http-server"]
-}
-
-# 5. అవుట్‌పుట్ బ్లాక్
-output "web_server_public_ip" {
-  description = "మీ Docker సర్వర్ పబ్లిక్ IP ఇక్కడ కాపీ చేసుకోండి:"
-  value       = google_compute_address.static_ip.address
-}
+# 5. ఫైర్‌వాల్ రూల్ (Port 80
