@@ -51,10 +51,10 @@ resource "google_compute_instance" "my_advanced_vm" {
 
   tags = ["http-server"]
 
-  service_account {
+  /*service_account {
     email  = google_service_account.vm_sa.email
     scopes = ["cloud-platform"]
-  }
+  }*/
 
   # --- కొత్త మార్పు 2: Python యాప్ మరియు Docker బిల్డ్ ఆటోమేషన్ ---
   metadata_startup_script = <<-EOF
