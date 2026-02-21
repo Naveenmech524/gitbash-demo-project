@@ -5,14 +5,20 @@ provider "google" {
   zone    = "us-central1-a"
 }
 
-# --- కొత్త మార్పు 1: Static Public IP ని క్రియేట్ చేయడం ---
+# 2. Static Public IP
 resource "google_compute_address" "static_ip" {
-  name = "my-web-server-static-ip"
+  name = "my-docker-vm-ip"
 }
 
-# 2. VM ఇన్స్టెన్స్ క్రియేషన్
+# --- కొత్త మార్పు 1: సర్వీస్ అకౌంట్ క్రియేట్ చేయడం ---
+resource "google_service_account" "vm_sa" {
+  account_id   = "my-vm-service-account"
+  display_name = "VM Service Account for Automation"
+}
+
+# 3. VM ఇన్స్టెన్స్ క్రియేషన్
 resource "google_compute_instance" "my_advanced_vm" {
-  name         = "my-telugu-web-server"
+  name         = "my-docker-web-server"
   machine_type = "e2-micro"
 
   boot_disk {
@@ -23,31 +29,33 @@ resource "google_compute_instance" "my_advanced_vm" {
 
   network_interface {
     network = "default"
-    
     access_config {
-      # ఇక్కడ పైన క్రియేట్ చేసిన Static IP ని మన సర్వర్‌కి అటాచ్ చేస్తున్నాం
       nat_ip = google_compute_address.static_ip.address
     }
   }
 
   tags = ["http-server"]
 
-  labels = {
-    environment = "dev"
-    team        = "telugu-tech"
+  # --- కొత్త మార్పు 2: VM కి సర్వీస్ అకౌంట్ అటాచ్ చేయడం ---
+  service_account {
+    email  = google_service_account.vm_sa.email
+    scopes = ["cloud-platform"]
   }
 
-  # స్టార్టప్ స్క్రిప్ట్
+  # --- కొత్త మార్పు 3: Docker ఇన్‌స్టాల్ చేసే స్టార్టప్ స్క్రిప్ట్ ---
   metadata_startup_script = <<-EOF
     #!/bin/bash
     apt-get update
-    apt-get install -y apache2
-    echo "<h1>నమస్కారం! ఇది Static IP తో రన్ అవుతున్న నా GCP వెబ్ సర్వర్.</h1>" > /var/www/html/index.html
-    systemctl restart apache2
+    # Docker ఇన్‌స్టాలేషన్
+    apt-get install -y docker.io
+    systemctl start docker
+    systemctl enable docker
+    # Docker కంటైనర్ రన్ చేయడం
+    docker run -d -p 80:80 --name my-nginx nginx
   EOF
 }
 
-# 3. ఫైర్‌వాల్ రూల్ (Port 80 ని ఓపెన్ చేయడానికి)
+# 4. ఫైర్‌వాల్ రూల్ (Port 80 ని ఓపెన్ చేయడానికి)
 resource "google_compute_firewall" "allow_http" {
   name    = "allow-http-traffic"
   network = "default"
@@ -61,9 +69,8 @@ resource "google_compute_firewall" "allow_http" {
   target_tags   = ["http-server"]
 }
 
-# --- కొత్త మార్పు 2: అవుట్‌పుట్ బ్లాక్ ---
-# టెర్మినల్ లో IP అడ్రస్ ప్రింట్ అవ్వడానికి
+# 5. అవుట్‌పుట్ బ్లాక్
 output "web_server_public_ip" {
-  description = "మీ వెబ్ సర్వర్ యొక్క పబ్లిక్ IP ఇక్కడ కాపీ చేసుకోండి:"
+  description = "మీ Docker సర్వర్ పబ్లిక్ IP ఇక్కడ కాపీ చేసుకోండి:"
   value       = google_compute_address.static_ip.address
 }
